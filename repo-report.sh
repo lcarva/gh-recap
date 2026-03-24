@@ -16,6 +16,10 @@ SINCE=$(date -d "${DAYS} days ago" +%Y-%m-%dT00:00:00Z 2>/dev/null \
      || date -v-${DAYS}d +%Y-%m-%dT00:00:00Z)  # GNU/macOS compat
 SINCE_SHORT=${SINCE%%T*}
 
+# Output directory for reports
+REPORT_DIR="$(pwd)/reports"
+mkdir -p "$REPORT_DIR"
+
 # Check for required tools
 for cmd in gh jq claude; do
   if ! command -v "$cmd" &>/dev/null; then
@@ -97,13 +101,17 @@ ${comments:0:4000}
   echo "$detail"
 }
 
-echo "# Repository Activity Report"
-echo "**Period:** last ${DAYS} days (since ${SINCE_SHORT})"
-echo ""
-
 for REPO in "${REPOS[@]}"; do
-  echo "---"
-  echo "## ${REPO}"
+  # Normalize repo name for filename (e.g. "cli/cli" -> "cli-cli")
+  REPO_NORMALIZED="${REPO//\//-}"
+
+  REPORT_FILE="${REPORT_DIR}/${REPO_NORMALIZED}.md"
+
+  >&2 echo "Processing ${REPO}..."
+
+  {
+  echo "# Repository Activity Report: ${REPO}"
+  echo "**Period:** last ${DAYS} days (since ${SINCE_SHORT})"
   echo ""
 
   # Accumulate context for the AI summary
@@ -135,8 +143,6 @@ for REPO in "${REPOS[@]}"; do
       ((REGULAR_COUNT++)) || true
       echo "- [#${NUMBER}](${URL}) ${TITLE} — @${AUTHOR}"
 
-      # Fetch details for summary
-      >&2 echo "  Fetching details for merged PR #${NUMBER}..."
       DETAIL=$(fetch_pr_detail "$REPO" "$NUMBER")
       SUMMARY_CONTEXT+="
 --- MERGED PR #${NUMBER}: ${TITLE} (by @${AUTHOR}) ---
@@ -183,8 +189,6 @@ ${DETAIL}
     ((ACTIVE_COUNT++)) || true
     echo "- [#${NUMBER}](${URL}) ${TITLE} — @${AUTHOR} (${ACTIVITY} comment/review events)"
 
-    # Fetch details for summary
-    >&2 echo "  Fetching details for active PR #${NUMBER}..."
     DETAIL=$(fetch_pr_detail "$REPO" "$NUMBER")
     SUMMARY_CONTEXT+="
 --- ACTIVE PR #${NUMBER}: ${TITLE} (by @${AUTHOR}) ---
@@ -226,8 +230,6 @@ ${DETAIL}
     ((ISSUE_COUNT++)) || true
     echo "- [#${NUMBER}](${URL}) ${TITLE} — @${AUTHOR} [${STATE_ICON}, ${COMMENTS} comments]"
 
-    # Fetch details for summary
-    >&2 echo "  Fetching details for issue #${NUMBER}..."
     DETAIL=$(fetch_issue_detail "$REPO" "$NUMBER")
     SUMMARY_CONTEXT+="
 --- ISSUE #${NUMBER} (${STATE_ICON}): ${TITLE} (by @${AUTHOR}) ---
@@ -273,7 +275,6 @@ ${DETAIL}
 
   # --- AI Summary ---
   if [[ -n "$SUMMARY_CONTEXT" ]]; then
-    >&2 echo "  Generating AI summary for ${REPO}..."
     echo "### Summary"
     echo ""
 
@@ -295,7 +296,13 @@ ${SUMMARY_CONTEXT}
     echo ""
   fi
 
+  echo "---"
+  echo "_Report generated on $(date +%Y-%m-%d)_"
+
+  } > "$REPORT_FILE"
+
+  >&2 echo "  Written: ${REPORT_FILE}"
+
 done
 
-echo "---"
-echo "_Report generated on $(date +%Y-%m-%d)"
+>&2 echo "All reports saved to ${REPORT_DIR}/"
